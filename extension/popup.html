@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.4 system-ui, sans-serif; width: 340px; margin: 0; padding: 12px; color: #1f2328; }
+  button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #d0d7de; background: #f6f8fa; cursor: pointer; }
+  button.primary { background: #1f6feb; color: #fff; border-color: #1f6feb; width: 100%; }
+  #status { margin: 8px 0; color: #59636e; min-height: 1em; }
+  h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #59636e; margin: 14px 0 6px; }
+  .item { padding: 6px 0; border-top: 1px solid #eee; }
+  .item a { color: #0969da; text-decoration: none; font-weight: 600; }
+  .item p { margin: 2px 0 0; color: #59636e; font-size: 12px; }
+  form { display: flex; gap: 6px; margin-top: 10px; }
+  input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; }
+</style>
+</head>
+<body>
+  <button id="save" class="primary">Save this page</button>
+  <div id="status"></div>
+  <form id="ask"><input id="q" placeholder="Ask your bookmarks…"><button>Go</button></form>
+  <h3>Related unread</h3>
+  <div id="related">Looking…</div>
+  <script src="popup.js"></script>
+</body>
+</html>

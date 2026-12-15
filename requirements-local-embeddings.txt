@@ -1,0 +1,1 @@
+sentence-transformers>=3.0   # only for EMBED_PROVIDER=local (pulls in PyTorch)

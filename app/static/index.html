@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bookmark Agent</title>
+<style>
+  :root { --bg:#fbfbfa; --panel:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e7e5e1; --accent:#2f5bea; --warn:#b26b00; --bad:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); display:grid; grid-template-columns:260px 1fr; height:100vh; }
+  aside { border-right:1px solid var(--line); padding:18px 14px; overflow:auto; background:var(--panel); }
+  aside h1 { font-size:15px; margin:0 0 14px; }
+  aside h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:18px 0 6px; }
+  .nav { display:block; width:100%; text-align:left; background:none; border:0; padding:4px 8px; border-radius:6px; font:inherit; color:inherit; cursor:pointer; }
+  .nav:hover, .nav.on { background:#f0efec; }
+  .nav .n { float:right; color:var(--muted); font-size:12px; }
+  .sub { padding-left:20px; }
+  main { display:flex; flex-direction:column; height:100vh; }
+  #log { flex:1; overflow:auto; padding:24px clamp(16px,5vw,64px); }
+  .msg { max-width:760px; margin:0 auto 18px; }
+  .msg.user { text-align:right; }
+  .msg.user span { display:inline-block; background:var(--accent); color:#fff; padding:8px 12px; border-radius:14px 14px 2px 14px; }
+  .answer { margin-bottom:10px; }
+  .interp { font-size:12px; color:var(--muted); margin-bottom:8px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:8px; }
+  .card a.t { font-weight:600; color:var(--ink); text-decoration:none; }
+  .card a.t:hover { color:var(--accent); }
+  .card .num { color:var(--muted); margin-right:6px; }
+  .card p { margin:4px 0 6px; color:#3a3a3d; }
+  .meta { font-size:12px; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .tag { background:#f0efec; border-radius:999px; padding:1px 8px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--accent); display:inline-block; }
+  .flag { color:var(--warn); } .flag.bad { color:var(--bad); }
+  .meta button { font:inherit; font-size:12px; background:none; border:1px solid var(--line); border-radius:6px; padding:0 6px; cursor:pointer; color:var(--muted); }
+  form { display:flex; gap:8px; padding:14px clamp(16px,5vw,64px) 20px; border-top:1px solid var(--line); background:var(--panel); }
+  form input { flex:1; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
+  form button { font:inherit; padding:0 16px; border-radius:10px; border:0; background:var(--accent); color:#fff; cursor:pointer; }
+  .hint { color:var(--muted); max-width:760px; margin:40px auto; }
+  .hint code { background:#f0efec; padding:1px 6px; border-radius:4px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>📚 Bookmark Agent</h1>
+  <button class="nav" data-view="unread">Unread</button>
+  <button class="nav" data-view="recent">Recently saved</button>
+  <button class="nav" data-view="related">Related to recent research</button>
+  <button class="nav" data-view="health">Duplicates &amp; broken links</button>
+  <h2>Folders</h2>
+  <div id="folders"></div>
+</aside>
+<main>
+  <div id="log">
+    <div class="hint">Ask in plain language, e.g. <code>that article I saved last month about productivity</code>,
+      <code>show me all React tutorials</code>, <code>unread stuff about vector databases</code>.
+      Paste a URL to save it.</div>
+  </div>
+  <form id="f"><input id="q" autocomplete="off" placeholder="Ask your bookmarks, or paste a URL to save…"><button>Send</button></form>
+</main>
+<script>
+const log = document.getElementById("log"), chatHistory = [];
+const esc = s => (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (!r.ok) throw new Error((await r.text()) || r.status);
+  return r.json();
+};
+const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+function card(b, i) {
+  const flags = [
+    b.is_broken ? `<span class="flag bad">broken link${b.http_status ? " (" + b.http_status + ")" : ""}</span>` : "",
+    b.duplicate_of ? `<span class="flag">possible duplicate</span>` : "",
+  ].join("");
+  return `<div class="card" data-id="${b.id}">
+    <div>${i != null ? `<span class="num">[${i + 1}]</span>` : ""}${b.unread ? '<span class="dot" title="unread"></span> ' : ""}
+      <a class="t" href="${esc(b.url)}" target="_blank" rel="noopener" data-open="${b.id}">${esc(b.title)}</a></div>
+    <p>${esc(b.summary)}</p>
+    ${b.highlights?.length ? `<p><i>“${esc(b.highlights[0])}”</i></p>` : ""}
+    <div class="meta"><span>📁 ${esc(b.folder)}</span><span>${esc(b.created_at.slice(0, 10))}</span>
+      ${b.tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")} ${flags}
+      <button data-read="${b.id}" data-val="${b.unread}">${b.unread ? "mark read" : "mark unread"}</button></div>
+  </div>`;
+}
+
+function add(html, cls = "") {
+  const d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html;
+  log.querySelector(".hint")?.remove(); log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+}
+const list = (items, title) => add(`<div class="answer"><b>${esc(title)}</b> (${items.length})</div>` +
+  (items.map((b, i) => card(b)).join("") || "<p>Nothing here.</p>"));
+
+async function send(text) {
+  add(`<span>${esc(text)}</span>`, "user");
+  const pending = add("<i>…</i>");
+  try {
+    if (/^https?:\/\/\S+$/.test(text)) {
+      const r = await post("/bookmarks", { url: text });
+      pending.innerHTML = `<div class="answer">${{saved:"Saved", exists:"Already in your library", duplicate:"Saved — looks like a duplicate of “" + esc(r.duplicate_of?.title) + "”"}[r.status]}.</div>` + card(r.bookmark);
+      loadFolders();
+    } else {
+      const r = await post("/chat", { message: text, history: chatHistory });
+      chatHistory.push({ role: "user", content: text }, { role: "assistant", content: r.answer });
+      const p = r.interpreted, bits = [];
+      if (p.semantic_query) bits.push(`topic “${esc(p.semantic_query)}”`);
+      if (p.date_from || p.date_to) bits.push(`saved ${esc(p.date_from || "…")} → ${esc(p.date_to || "now")}${r.widened_dates ? " (widened: nothing in that window)" : ""}`);
+      if (p.folder) bits.push(`in ${esc(p.folder)}`);
+      if (p.unread_only) bits.push("unread only");
+      if (p.content_type) bits.push(`${esc(p.content_type)}s preferred`);
+      pending.innerHTML = `<div class="answer">${esc(r.answer)}</div><div class="interp">Searched: ${bits.join(" · ")}</div>` +
+        r.results.map(card).join("");
+    }
+  } catch (e) { pending.innerHTML = `<span class="flag bad">Error: ${esc(e.message)}</span>`; }
+}
+
+document.getElementById("f").onsubmit = e => { e.preventDefault(); const q = e.target.q.value.trim(); if (q) { e.target.q.value = ""; send(q); } };
+
+log.addEventListener("click", async e => {
+  const t = e.target;
+  if (t.dataset.read) {
+    const read = t.dataset.val === "true";
+    const b = await api(`/bookmarks/${t.dataset.read}`, { method: "PATCH", body: JSON.stringify({ read }) });
+    t.closest(".card").outerHTML = card(b);
+  } else if (t.dataset.open) {   // opening a link counts as reading it
+    api(`/bookmarks/${t.dataset.open}`, { method: "PATCH", body: JSON.stringify({ read: true }) });
+  }
+});
+
+async function loadFolders() {
+  const tree = await api("/folders"), el = document.getElementById("folders");
+  const render = (node, prefix, depth) => Object.entries(node).map(([name, v]) => {
+    const path = prefix ? prefix + "/" + name : name;
+    return `<button class="nav ${depth ? "sub" : ""}" data-folder="${esc(path)}">${esc(name)}<span class="n">${v._count}</span></button>` +
+      render(v.children, path, depth + 1);
+  }).join("");
+  el.innerHTML = render(tree, "", 0) || '<p style="color:var(--muted)">No bookmarks yet.</p>';
+}
+
+document.querySelector("aside").addEventListener("click", async e => {
+  const b = e.target.closest(".nav"); if (!b) return;
+  document.querySelectorAll(".nav").forEach(n => n.classList.toggle("on", n === b));
+  if (b.dataset.folder) return list(await api(`/bookmarks?folder=${encodeURIComponent(b.dataset.folder)}`), b.dataset.folder);
+  const v = b.dataset.view;
+  if (v === "unread") list(await api("/bookmarks?unread=true"), "Unread");
+  if (v === "recent") list(await api("/bookmarks?limit=20"), "Recently saved");
+  if (v === "related") list(await post("/resurface", { k: 8 }), "Unread, related to what you saved in the last 3 days");
+  if (v === "health") {
+    const [dups, broken] = await Promise.all([api("/health/duplicates"), api("/health/broken")]);
+    add(`<div class="answer"><b>Possible duplicates</b> (${dups.length})</div>` +
+      (dups.map(d => `<div class="interp">${Math.round(d.similarity * 100)}% similar</div>` + d.bookmarks.map(x => card(x)).join("")).join("") || "<p>None found.</p>") +
+      `<div class="answer"><b>Broken links</b> (${broken.length})</div>` + (broken.map(x => card(x)).join("") || "<p>None found. Links are re-checked every 24 h.</p>"));
+  }
+});
+
+loadFolders();
+const q0 = new URLSearchParams(location.search).get("q");
+if (q0) send(q0);
+</script>
+</body>
+</html>
